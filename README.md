@@ -33,6 +33,24 @@ Run a production build locally with `npm start` after `npm run build`. `npm run 
 
 `.env.example` records placeholder names for future database and sign-in work. Copy it to `.env.local` when those features need configuration. Keep actual credentials in ignored local files or deployment secrets.
 
+## Authentication and PostgreSQL
+
+Use a local PostgreSQL database and a distinct disposable test database. Where possible, use separate login roles that can only connect to their own database. Start with `.env.example` and keep database URLs and OAuth credentials in ignored local configuration or process environment variables. Prisma loads `.env.local` when present. The auth route returns a generic unavailable response until the server has a database URL and auth settings.
+
+Run the following from the repository root after installing the locked dependencies. The test commands require both URLs so they can reject a test target that resolves to the configured local database.
+
+```sh
+npm run db:generate
+npm run db:migrate
+npm run db:migrate:test
+npm run test:integration -- tests/integration/auth.test.ts
+```
+
+To provision a synthetic fixture in the disposable database, set `DEMO_ACCOUNT_ID` and `DEMO_ACCOUNT_PASSCODE` in the process environment and run `npm run db:seed:test`. Choose a private identifier and a randomly generated passcode. Rerunning with the same active fixture and passcode is safe. The integration suite also provisions its own randomized accounts and removes them after testing.
+
+For a dedicated judging deployment, set `STATESYNC_DEPLOYMENT=judging` and `DEMO_AUTH_ENABLED=true`, configure its separate PostgreSQL database, and provide a unique `AUTH_SECRET` and canonical HTTPS `APP_ORIGIN`. With the identifier and passcode in the operator's process environment, run `npm run auth:provision`. To revoke that identity and its outstanding sessions, supply only the identifier and run `npm run auth:revoke`. Set `AUTH_GOOGLE_ID` and `AUTH_GOOGLE_SECRET` for regular OAuth and register `${APP_ORIGIN}/api/auth/callback/google` with Google.
+
+For the server and browser contract, see [authentication and security](spec/03-auth-and-security.md#server-authentication-interface).
 ## Specification reading order
 
 - [00 StateSync overview](spec/00-overview.md)

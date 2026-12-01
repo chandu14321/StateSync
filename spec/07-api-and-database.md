@@ -4,6 +4,8 @@
 
 Store the authenticated user, owner-scoped `Draft`, `DraftRevision` snapshots, one `Submission` per draft, `MutationReceipt`, and an owner-scoped `DeletedDraft` marker. Maintain a unique `(draftId, revision)` for revisions and `(ownerId, mutationId)` for receipts. Draft stores title, checkpoint, status, current revision, and timestamps. Receipt stores operation, request fingerprint, and original successful outcome independently of revision pruning. Retain receipts while the draft exists and remove them with its content on deletion, retaining the delete receipt without draft contents.
 
+The initial Prisma migration adds Auth.js users and provider accounts, adapter tables, and the demo credential and attempt tables. Later migrations add drafts and their related records. See the [server authentication interface](03-auth-and-security.md#server-authentication-interface).
+
 ## Routes
 
 | Route | Contract |

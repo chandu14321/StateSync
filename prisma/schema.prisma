@@ -1,0 +1,145 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/server/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum IdentityKind {
+  REGULAR
+  DEMO
+}
+
+model User {
+  id               String            @id @default(uuid()) @db.Uuid
+  name             String?
+  email            String?           @unique
+  emailVerified    DateTime?
+  image            String?
+  kind             IdentityKind      @default(REGULAR)
+  accounts         Account[]
+  sessions         Session[]
+  demoCredential   DemoCredential?
+  drafts           Draft[]
+  mutationReceipts MutationReceipt[]
+  deletedDrafts    DeletedDraft[]
+}
+
+model Account {
+  id                String  @id @default(uuid()) @db.Uuid
+  userId            String  @db.Uuid
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String?
+  access_token      String?
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String?
+  session_state     String?
+  user              User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+  @@index([userId])
+}
+
+model Session {
+  sessionToken String   @id
+  userId       String   @db.Uuid
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@id([identifier, token])
+}
+
+model DemoCredential {
+  identifier   String    @id
+  passcodeHash String
+  revokedAt    DateTime? @db.Timestamptz(3)
+  userId       String    @unique @db.Uuid
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model DemoSignInAttempt {
+  bucket      String   @id
+  attempts    Int
+  windowStart DateTime @db.Timestamptz(3)
+}
+
+enum DraftStatus {
+  DRAFT
+  SUBMITTED
+}
+
+enum DraftMutationOperation {
+  CREATE
+  UPDATE
+  RESOLVE
+  SUBMIT
+  DELETE
+}
+
+model Draft {
+  id         String          @id @db.Uuid
+  ownerId    String          @db.Uuid
+  title      String          @db.VarChar(120)
+  status     DraftStatus     @default(DRAFT)
+  revision   Int
+  checkpoint Json
+  createdAt  DateTime        @default(now()) @db.Timestamptz(3)
+  updatedAt  DateTime        @default(now()) @db.Timestamptz(3)
+  owner      User            @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  revisions  DraftRevision[]
+  submission Submission?
+
+  @@index([ownerId, updatedAt(sort: Desc), id])
+}
+
+model DraftRevision {
+  draftId    String @db.Uuid
+  revision   Int
+  checkpoint Json
+  draft      Draft  @relation(fields: [draftId], references: [id], onDelete: Cascade)
+
+  @@id([draftId, revision])
+}
+
+model Submission {
+  id          String   @id @default(uuid()) @db.Uuid
+  draftId     String   @unique @db.Uuid
+  revision    Int
+  checkpoint  Json
+  submittedAt DateTime @db.Timestamptz(3)
+  draft       Draft    @relation(fields: [draftId], references: [id], onDelete: Cascade)
+}
+
+model MutationReceipt {
+  ownerId     String                 @db.Uuid
+  mutationId  String                 @db.Uuid
+  draftId     String                 @db.Uuid
+  operation   DraftMutationOperation
+  fingerprint String                 @db.Char(64)
+  outcome     Json
+  owner       User                   @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+
+  @@id([ownerId, mutationId])
+  @@index([ownerId, draftId])
+}
+
+model DeletedDraft {
+  draftId   String   @id @db.Uuid
+  ownerId   String   @db.Uuid
+  deletedAt DateTime @db.Timestamptz(3)
+  owner     User     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+}

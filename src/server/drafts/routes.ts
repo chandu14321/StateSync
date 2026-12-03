@@ -69,12 +69,23 @@ export function createDraftHandlers(deps: Dependencies) {
     }, operation === "create" ? 201 : 200);
   }
 
+  function terminal(request: Request, operation: "submit" | "delete", routeId: string) {
+    return respond(request, async (service) => {
+      const draftId = getDraftId(routeId);
+      const input = draftApiContracts[operation].request.safeParse(await readDraftJson(request));
+      if (!input.success) throw invalidInput();
+      return service.terminal(operation, draftId, input.data);
+    });
+  }
+
   return {
     list: (request: Request) => respond(request, (service) => service.list()),
     create: (request: Request) => write(request, "create"),
     get: (request: Request, draftId: string) => respond(request, (service) => service.get(getDraftId(draftId))),
     update: (request: Request, draftId: string) => write(request, "update", draftId),
     resolve: (request: Request, draftId: string) => write(request, "resolve", draftId),
+    submit: (request: Request, draftId: string) => terminal(request, "submit", draftId),
+    delete: (request: Request, draftId: string) => terminal(request, "delete", draftId),
     revisions: (request: Request, draftId: string) => respond(request, (service) => service.revisions(getDraftId(draftId))),
   };
 }

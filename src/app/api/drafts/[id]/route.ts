@@ -12,3 +12,6 @@ export async function GET(request: Request, { params }: DraftContext) {
 export async function PATCH(request: Request, { params }: DraftContext) {
   return draftHandlers.update(request, (await params).id);
 }
+export async function DELETE(request: Request, { params }: DraftContext) {
+  return draftHandlers.delete(request, (await params).id);
+}

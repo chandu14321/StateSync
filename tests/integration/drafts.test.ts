@@ -1,23 +1,18 @@
-import { randomBytes, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { draftApiContracts, draftApiErrorSchema } from "@/domain/draft-api";
 import type { Checkpoint } from "@/domain/checkpoint";
-import { createAuthBoundary } from "@/server/auth";
-import { provisionDemoAccount } from "@/server/auth/demo";
-import { readAuthSettings } from "@/server/auth/settings";
 import { createDatabase } from "@/server/db";
 import { createDraftHandlers } from "@/server/drafts/routes";
 import { getTestDatabaseUrl } from "../../scripts/test-database";
+import { createDraftTestAuth, createDraftTestIdentity } from "../fixtures/draft-sessions";
 import { draftCreateFixture, draftWriteFixture } from "../fixtures/drafts";
 
 const origin = "https://drafts-judging.statesync.test";
 const testUrl = getTestDatabaseUrl(process.env);
 const db = createDatabase(testUrl);
 const peerDb = createDatabase(testUrl);
-const auth = createAuthBoundary(readAuthSettings({
-  APP_ORIGIN: origin, AUTH_SECRET: randomBytes(32).toString("hex"),
-  STATESYNC_DEPLOYMENT: "judging", DEMO_AUTH_ENABLED: "true",
-})!, db);
+const auth = createDraftTestAuth(db, origin);
 const handlers = createDraftHandlers({ getDatabase: () => db, requireOwner: auth.requireOwner });
 const peer = createDraftHandlers({ getDatabase: () => peerDb, requireOwner: auth.requireOwner });
 const ownerIds: string[] = [];
@@ -34,29 +29,6 @@ function request(path: string, { method = "GET", cookie = "", body, source = ori
   return new Request(`${origin}${path}`, {
     method, headers, body: body === undefined ? undefined : JSON.stringify(body),
   });
-}
-
-async function session(identifier: string, passcode: string) {
-  const csrf = await auth.handle(request("/api/auth/csrf"));
-  const { csrfToken } = await csrf.json();
-  const cookie = csrf.headers.getSetCookie().map((value) => value.split(";", 1)[0]).join("; ");
-  const response = await auth.handle(new Request(`${origin}/api/auth/callback/demo`, {
-    method: "POST",
-    headers: { Origin: origin, Cookie: cookie },
-    body: new URLSearchParams({ identifier, passcode, csrfToken, callbackUrl: origin }),
-  }));
-  const issued = response.headers.getSetCookie()
-    .find((value) => value.startsWith("__Secure-authjs.session-token="))?.split(";", 1)[0];
-  if (!issued) throw new Error("Synthetic Auth.js session was not issued.");
-  return issued;
-}
-
-async function identity() {
-  const identifier = `drafts-${randomBytes(10).toString("hex")}`;
-  const passcode = randomBytes(24).toString("hex");
-  const { userId } = await provisionDemoAccount(db, identifier, passcode);
-  ownerIds.push(userId);
-  return { userId, identifier, passcode };
 }
 
 function create(body = draftCreateFixture(randomUUID(), randomUUID()), cookie = ownerCookie, api = handlers) {
@@ -88,12 +60,13 @@ async function error(response: Response, status: number, code: string) {
 beforeAll(async () => {
   const rows = await db.$queryRaw<{ database: string }[]>`SELECT current_database() AS database`;
   expect(rows[0]?.database).toBe(decodeURIComponent(new URL(testUrl).pathname.slice(1)));
-  const [owner, other] = await Promise.all([identity(), identity()]);
+  const [owner, other] = await Promise.all([createDraftTestIdentity(db), createDraftTestIdentity(db)]);
+  ownerIds.push(owner.userId, other.userId);
   ownerId = owner.userId;
   foreignId = other.userId;
   [ownerCookie, resumeCookie, foreignCookie] = await Promise.all([
-    session(owner.identifier, owner.passcode), session(owner.identifier, owner.passcode),
-    session(other.identifier, other.passcode),
+    auth.session(owner), auth.session(owner),
+    auth.session(other),
   ]);
 });
 
@@ -112,12 +85,13 @@ describe("T07 PostgreSQL draft routes", () => {
     const other = await seed(foreignCookie);
     const saved = draftWriteFixture(checkpoint, randomUUID(), "Acknowledged on the first device");
     saved.checkpoint.view = { step: 3, activeItemId: "approval" };
+    saved.checkpoint.updatedAt = "2026-11-01T00:00:00.000Z";
     const updated = await update(saved);
     expect(updated.status).toBe(200);
     const newest = draftApiContracts.update.response.parse(await updated.json()).checkpoint;
     expect(newest.revision).toBe(2);
     expect(newest.baseRevision).toBe(1);
-    expect(newest.updatedAt).not.toBe(saved.checkpoint.updatedAt === "2026-12-01T00:00:00.000Z" ? saved.checkpoint.updatedAt : "");
+    expect(newest.updatedAt).not.toBe(saved.checkpoint.updatedAt);
     const response = await handlers.list(request("/api/drafts", { cookie: resumeCookie }));
     expect(response.headers.get("Cache-Control")).toBe("no-store");
     const list = draftApiContracts.list.response.parse(await response.json()).drafts;
@@ -302,9 +276,12 @@ describe("T07 PostgreSQL draft routes", () => {
     const mismatch = request("/api/drafts/item", { method: "PATCH", body: patch, cookie: ownerCookie });
     await error(await handlers.update(mismatch, randomUUID()), 422, "INVALID_INPUT");
     await error(await handlers.get(request("/api/drafts/invalid", { cookie: ownerCookie }), "invalid"), 422, "INVALID_INPUT");
-    for (const body of [{ ...patch }, { ...draftCreateFixture(randomUUID(), randomUUID()), ownerId: foreignId }]) {
+    for (const body of [patch, { ...draftCreateFixture(randomUUID(), randomUUID()), ownerId: foreignId }]) {
       await error(await handlers.create(request("/api/drafts", { method: "POST", body, cookie: ownerCookie })), 422, "INVALID_INPUT");
     }
+
+    patch.checkpoint.data.brief.notes = "Unsupported NUL: \0";
+    await error(await update(patch), 422, "INVALID_INPUT");
 
     const oversized = new Request(`${origin}/api/drafts`, {
       method: "POST", body: "x".repeat(32 * 1024 + 1),

@@ -63,13 +63,23 @@ A successful submit can return this receipt.
 ```
 
 An unknown or foreign draft can return HTTP 404 with `{"code":"NOT_FOUND","message":"Draft not found."}`. Only `STALE_REVISION` includes the current acknowledged checkpoint in `current`.
+All draft routes return no-store responses. Create returns HTTP 201, including an exact replay of a create receipt. Other successful requests return HTTP 200. A different mutation targeting an existing owned draft on create returns `409 DRAFT_EXISTS`. Item-route writes require the checkpoint's draft ID to match the URL. Draft writes accept JSON bodies up to 32 KiB. Malformed checkpoints, invalid UTF-8, and brief text PostgreSQL cannot represent (NUL or unpaired surrogates) return `422 INVALID_INPUT`. Oversized bodies return `413 REQUEST_TOO_LARGE`.
+
+A receipt stores a SHA-256 fingerprint of the validated JSON with object keys in canonical order. Property reordering is equivalent. Changed field values or a different operation or draft with the same owner and mutation ID are rejected. Acknowledgments use the server's version and clock. The original acknowledgment remains replayable after its history entry is pruned.
+
 ## Transactions and retention
 
 Use one transaction per write. Check ownership and existing receipts, atomically compare the expected draft revision and status, write the next revision and any submission, and record the outcome. Delete performs the same conditional check and deletes the draft and retained content atomically. Handle racing unique receipts or conditional writes by re-reading after rollback and returning the winner’s receipt or the current state. A repeated ID with the same operation and request returns the original successful outcome when the account still owns the record or holds the deletion marker for a delete retry. Reusing the ID with a different body returns `409 MUTATION_ID_REUSED`.
 
+Draft writes use PostgreSQL serializable transactions and retry conflicts and racing unique inserts in a new transaction. The owner-scoped deletion marker permanently reserves a deleted draft ID. Listing sorts by server update time descending, with draft ID as a deterministic tie-breaker.
+
 Keep the latest 25 server revisions per draft, including the current revision. Prune older history in the write transaction and retain mutation receipts independently. Explain the retention limit in Settings and History.
 
 ## Submission and deletion
+
+The submit route validates the acknowledged checkpoint at the confirmed base revision. A valid submit creates the next revision, marks the draft submitted, and saves the immutable snapshot and receipt in the same transaction. A confirmed submit may include incomplete checklist items. An invalid current brief returns 422. A new submit intent against a submitted draft returns `409 DRAFT_SUBMITTED`; an exact replay returns the original receipt.
+
+Delete requires the current revision of an owned draft or submission. The transaction hard-deletes the draft, its revisions, its submission, and all prior receipts for that draft. It retains only the owner-scoped deletion marker and the specific delete receipt. That receipt contains identifiers, a fingerprint of the confirmed request identifiers, and the deletion timestamp. The owner's exact delete retry returns HTTP 200 with the same metadata. For an owned deletion marker, DELETE checks the owner's mutation ID before returning `410 DRAFT_DELETED`. Reuse with a different target, operation, or request returns `409 MUTATION_ID_REUSED`. A new delete ID and other owner calls to the deleted draft return `410 DRAFT_DELETED`. Another account receives `404 NOT_FOUND` before any receipt lookup.
 
 Before opening submit confirmation, await local persistence, drain the draft queue, and require a synchronized current checkpoint with no unresolved conflict. Bind confirmation to the reviewed revision. If another edit has appeared locally, return to review. Use a durable submit intent created only by the confirmation action. An ambiguous outcome can be resolved by reading the current server state or explicitly retrying with the same mutation ID. Block further local editing while the confirmed intent is unresolved. On a known stale or validation failure, return the user to review and require a new confirmation. Keep submit intent separate from autosave and reconnect processing.
 

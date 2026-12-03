@@ -56,6 +56,7 @@ export function createAuthBoundary(settings: AuthSettings, db: PrismaClient) {
   const config: AuthConfig = {
     adapter: PrismaAdapter(db),
     basePath,
+    pages: { signIn: "/sign-in", error: "/sign-in" },
     trustHost: true,
     secret,
     useSecureCookies: origin.startsWith("https:"),

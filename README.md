@@ -19,7 +19,7 @@ npm ci
 npm run dev
 ```
 
-Open [localhost:3000](http://localhost:3000) to see the scaffold. Stop the developer server before running the Playwright suite in the same checkout. Playwright starts its own server on loopback port 3410.
+Open [localhost:3000](http://localhost:3000) to see the landing page. Stop the developer server before running the Playwright suite in the same checkout. Playwright starts its own server on loopback port 3410.
 
 ```sh
 npx playwright install chromium
@@ -51,6 +51,12 @@ To provision a synthetic fixture in the disposable database, set `DEMO_ACCOUNT_I
 For a dedicated judging deployment, set `STATESYNC_DEPLOYMENT=judging` and `DEMO_AUTH_ENABLED=true`, configure its separate PostgreSQL database, and provide a unique `AUTH_SECRET` and canonical HTTPS `APP_ORIGIN`. With the identifier and passcode in the operator's process environment, run `npm run auth:provision`. To revoke that identity and its outstanding sessions, supply only the identifier and run `npm run auth:revoke`. Set `AUTH_GOOGLE_ID` and `AUTH_GOOGLE_SECRET` for regular OAuth and register `${APP_ORIGIN}/api/auth/callback/google` with Google.
 
 For the server and browser contract, see [authentication and security](spec/03-auth-and-security.md#server-authentication-interface).
+### Entry checks
+
+`npm run test:e2e -- tests/e2e/entry.spec.ts` starts the regular-provider test server on loopback and verifies the entry flow up to the Google OAuth boundary. Live Google sign-in requires the configured provider.
+
+For the demo sign-in check, use a separate loopback HTTPS development server with the judging configuration and a disposable PostgreSQL database. Set the Playwright process's existing `APP_ORIGIN` to that server, `STATESYNC_DEPLOYMENT=judging`, and set its distinct `DATABASE_URL` and `TEST_DATABASE_URL` for the test database guard. The server must use the same disposable database as Playwright's `TEST_DATABASE_URL`. The test creates and removes its own synthetic credentials and performs real Auth.js sign-in and sign-out.
+
 ## Specification reading order
 
 - [00 StateSync overview](spec/00-overview.md)

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { draftApiContracts, draftApiErrorSchema } from "@/domain/draft-api";
+import { expectedDraftOwnerHeader } from "@/domain/draft-owner";
 import type { Checkpoint } from "@/domain/checkpoint";
 import { createDatabase } from "@/server/db";
 import { createDraftHandlers } from "@/server/drafts/routes";
@@ -80,6 +81,25 @@ afterAll(async () => {
 });
 
 describe("T07 PostgreSQL draft routes", () => {
+  it("rejects a queued create when browser cookies switch to another owner", async () => {
+    const draftId = randomUUID();
+    const body = draftCreateFixture(draftId, randomUUID());
+    const makeRequest = (cookie: string, expectedOwner: string) => {
+      const incoming = request("/api/drafts", { method: "POST", cookie, body });
+      incoming.headers.set(expectedDraftOwnerHeader, expectedOwner);
+      return incoming;
+    };
+
+    const rejected = await handlers.create(makeRequest(foreignCookie, ownerId));
+    await error(rejected, 401, "UNAUTHENTICATED");
+    expect(await db.draft.count({ where: { id: draftId } })).toBe(0);
+
+    const accepted = await handlers.create(makeRequest(resumeCookie, ownerId));
+    expect(accepted.status).toBe(201);
+    expect(await db.draft.findUnique({ where: { id: draftId }, select: { ownerId: true } }))
+      .toEqual({ ownerId });
+  });
+
   it("lists and restores the latest saved checkpoint for a second session on the same account", async () => {
     const { checkpoint } = await seed();
     const other = await seed(foreignCookie);

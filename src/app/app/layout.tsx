@@ -1,3 +1,4 @@
+import "./drafts.css";
 import type { ReactNode } from "react";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
@@ -19,7 +20,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
         <header className="public-header"><Brand /></header>
         <main className="sign-in-layout">
           <section className="sign-in-panel">
-            <h1>Workspace unavailable</h1>
+            <h1 data-route-heading tabIndex={-1}>Workspace unavailable</h1>
             <p>StateSync could not check your session. Try opening your workspace again.</p>
             <form action="/app" method="get" className="entry-form"><button type="submit" className="button button-primary">Try again</button></form>
           </section>

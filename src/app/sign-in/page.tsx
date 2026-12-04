@@ -25,7 +25,7 @@ export default async function SignInPage({ searchParams }: { searchParams: Promi
       <header className="public-header"><Brand /><Link className="button button-secondary" href="/">Back to home</Link></header>
       <main id="main-content" className="sign-in-layout">
         <section className="sign-in-panel">
-          <h1>{judging ? "Demo sign-in" : "Sign in to StateSync"}</h1>
+          <h1 data-route-heading tabIndex={-1}>{judging ? "Demo sign-in" : "Sign in to StateSync"}</h1>
           <p>{judging ? "Enter the demo credentials supplied with your judging link." : "Sign in to open your private campaign workspace."}</p>
           {error && <p className="entry-error" role="alert">Sign-in could not be completed. Try again.</p>}
           {provider ? <SignInForm provider={provider} /> : <p className="entry-error" role="status">Sign-in is currently unavailable.</p>}

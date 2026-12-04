@@ -1,10 +1,12 @@
 "use client";
 
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import Link from "next/link";
-import { ChevronsUpDown, CircleUserRound, Files, GitCompareArrows, History, LayoutDashboard, Menu, Settings, Wifi, WifiOff } from "lucide-react";
+import { ChevronsUpDown, CircleUserRound, Files, GitCompareArrows, History, LayoutDashboard, Menu, Settings, Wifi, WifiOff, X } from "lucide-react";
 import { useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode, type SyntheticEvent } from "react";
 import { Brand } from "./brand";
+import { useWorkspaceDrafts, WorkspaceDraftProvider } from "@/components/drafts/workspace-drafts";
+import { announceWorkspaceOwner, WorkspaceSession } from "@/components/drafts/workspace-session";
 import { postAuth } from "./auth-client";
 
 const sections = [
@@ -77,14 +79,28 @@ function keepOneMenuOpen(event: SyntheticEvent<HTMLDetailsElement>) {
 }
 
 function WorkspaceNavigation({ activeHref, mobile = false }: { activeHref: string; mobile?: boolean }) {
+  const { flush, hasEditor } = useWorkspaceDrafts();
+  const router = useRouter();
   return (
     <nav aria-label="Workspace">
       {sections.map(({ href, icon: Icon, label }) => (
-        <Link key={href} href={href} aria-current={activeHref === href ? "page" : undefined} onNavigate={() => {
-          if (!mobile) return;
-          const menu = document.querySelector<HTMLDetailsElement>(".mobile-navigation");
-          if (menu) menu.open = false;
-          if (activeHref === href) document.getElementById("workspace-title")?.focus();
+        <Link key={href} href={href} aria-current={activeHref === href ? "page" : undefined} onNavigate={(event) => {
+          const close = () => {
+            if (!mobile) return;
+            const menu = document.querySelector<HTMLDetailsElement>(".mobile-navigation");
+            if (menu) menu.open = false;
+            if (activeHref === href) document.getElementById("workspace-title")?.focus();
+          };
+          if (!hasEditor()) {
+            close();
+            return;
+          }
+          event.preventDefault();
+          void flush().then((saved) => {
+            if (!saved) return;
+            close();
+            router.push(href);
+          });
         }}>
           <Icon size={18} strokeWidth={1.75} aria-hidden="true" />{label}
         </Link>
@@ -93,46 +109,123 @@ function WorkspaceNavigation({ activeHref, mobile = false }: { activeHref: strin
   );
 }
 
-function AccountMenu() {
-  const [state, setState] = useState<"idle" | "pending" | "error">("idle");
+function WorkspaceBrand() {
+  const { flush, hasEditor } = useWorkspaceDrafts();
+  const router = useRouter();
+  return <Brand onNavigate={(event) => {
+    if (!hasEditor()) return;
+    event.preventDefault();
+    void flush().then((saved) => { if (saved) router.push("/"); });
+  }} />;
+}
 
-  async function signOut() {
+export function AccountMenu() {
+  const { flush, sync, discardEditor } = useWorkspaceDrafts();
+  const [state, setState] = useState<"idle" | "pending" | "error">("idle");
+  const [confirm, setConfirm] = useState(false);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const account = useRef<HTMLDetailsElement>(null);
+  const signOutAction = useRef<HTMLButtonElement>(null);
+  const keepWorking = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (confirm) {
+      dialog.current?.showModal();
+      keepWorking.current?.focus();
+    } else dialog.current?.close();
+  }, [confirm]);
+
+  async function signOut(force = false) {
     setState("pending");
+    let destination: string | undefined;
+    const commit = async () => { destination = await postAuth("signout"); };
+
     try {
-      window.location.replace(await postAuth("signout"));
+      if (!force && !await flush()) {
+        setConfirm(true);
+        setState("idle");
+        return;
+      }
+      if (sync) {
+        if (!await sync.signOut(commit, force)) {
+          setConfirm(true);
+          setState("idle");
+          return;
+        }
+      } else {
+        await commit();
+      }
     } catch {
-      setState("error");
+      if (!destination) {
+        setState("error");
+        return;
+      }
+    }
+
+    if (destination) {
+      if (force) discardEditor();
+      announceWorkspaceOwner(null);
+      window.location.replace(destination);
     }
   }
 
   return (
-    <details className="account-menu" onKeyDown={closeOnEscape} onToggle={keepOneMenuOpen}>
+    <details ref={account} className="account-menu" onKeyDown={closeOnEscape} onToggle={keepOneMenuOpen}>
       <summary className="button button-secondary"><CircleUserRound size={18} aria-hidden="true" /><span>Account</span><ChevronsUpDown size={13} aria-hidden="true" /></summary>
       <div className="menu-panel">
-        <button type="button" disabled={state === "pending"} onClick={signOut}>{state === "pending" ? "Signing out…" : "Sign out"}</button>
-        {state === "error" && <p className="entry-error" role="alert">Could not sign out. Try again.</p>}
+        <button ref={signOutAction} type="button" disabled={state === "pending"} onClick={() => void signOut()}>{state === "pending" ? "Signing out…" : "Sign out"}</button>
+        {state === "error" && !confirm && <p className="entry-error" role="alert">Could not sign out. Try again.</p>}
       </div>
+      <dialog ref={dialog} className="draft-signout-dialog" aria-labelledby="draft-signout-title"
+        onCancel={(event) => { event.stopPropagation(); if (state === "pending") event.preventDefault(); else setConfirm(false); }}
+        onKeyDown={(event) => {
+          if (event.key === "Escape") event.stopPropagation();
+          if (event.key !== "Tab") return;
+          const buttons = event.currentTarget.querySelectorAll<HTMLButtonElement>("button:enabled");
+          const first = buttons[0];
+          const last = buttons[buttons.length - 1];
+          if (event.shiftKey && document.activeElement === first && last) {
+            event.preventDefault();
+            last.focus();
+          } else if (!event.shiftKey && document.activeElement === last && first) {
+            event.preventDefault();
+            first.focus();
+          }
+        }}
+        onClose={() => {
+          setConfirm(false);
+          if (account.current?.open && !signOutAction.current?.disabled) signOutAction.current?.focus();
+          else account.current?.querySelector("summary")?.focus();
+        }}>
+        <button type="button" className="draft-dialog-close button button-secondary" aria-label="Close" disabled={state === "pending"} onClick={() => setConfirm(false)}><X size={16} aria-hidden="true" /></button>
+        <h2 id="draft-signout-title">Unsynced changes</h2>
+        <p>Keep working to save these changes to your account, or discard the changes on this device and sign out.</p>
+        {state === "error" && <p className="entry-error" role="alert">Could not sign out. Try again.</p>}
+        <div>
+          <button ref={keepWorking} type="button" className="button button-secondary" disabled={state === "pending"} onClick={() => setConfirm(false)}>Keep working</button>
+          <button type="button" className="button button-danger" disabled={state === "pending"} onClick={() => void signOut(true)}>{state === "pending" ? "Signing out…" : "Discard and sign out"}</button>
+        </div>
+      </dialog>
     </details>
   );
 }
 
 export function WorkspaceShell({ ownerId, children }: { ownerId: string; children: ReactNode }) {
-  const path = usePathname();
-  const active = sections.find(({ href }) => path === href) ?? sections[0];
-  const online = useSyncExternalStore(subscribeConnection, () => navigator.onLine, () => null);
-  const previous = useRef(path);
+  return <WorkspaceDraftProvider ownerId={ownerId}>
+    <WorkspaceSession ownerId={ownerId}><ShellContents ownerId={ownerId}>{children}</ShellContents></WorkspaceSession>
+  </WorkspaceDraftProvider>;
+}
 
-  useEffect(() => {
-    if (previous.current !== path) {
-      previous.current = path;
-      document.getElementById("workspace-title")?.focus();
-    }
-  }, [path]);
+function ShellContents({ ownerId, children }: { ownerId: string; children: ReactNode }) {
+  const path = usePathname();
+  const active = sections.find(({ href }) => path === href) ??
+    (path.endsWith("/conflict") ? sections[3] : path.startsWith("/app/drafts/") ? sections[1] : sections[0]);
+  const online = useSyncExternalStore(subscribeConnection, () => navigator.onLine, () => null);
 
   return (
     <div className="workspace-shell">
       <a className="skip-link" href="#main-content">Skip to content</a>
-      <aside className="workspace-rail"><Brand /><WorkspaceNavigation activeHref={active.href} /></aside>
+      <aside className="workspace-rail"><WorkspaceBrand /><WorkspaceNavigation activeHref={active.href} /></aside>
       <div className="workspace-body">
         <header className="workspace-header">
           <details className="mobile-navigation" onKeyDown={closeOnEscape} onToggle={keepOneMenuOpen}>

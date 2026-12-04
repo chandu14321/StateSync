@@ -25,7 +25,7 @@ Writes carry `mutationId`, `baseRevision`, and a snapshot for create, update, or
 
 Errors use `{ code, message, current? }`. Return `409 STALE_REVISION` with the owner’s current checkpoint for stale writes, `409 DRAFT_SUBMITTED` for editor writes to submitted drafts, `401` for an expired session, and `422` for invalid input.
 
-Apply the [authentication and security requirements](03-auth-and-security.md#api-and-private-data) to every route.
+Apply the [authentication and security requirements](03-auth-and-security.md#api-and-private-data) to every route. The browser sync adapter sends its expected owner in `X-StateSync-Owner`. When supplied, the server compares it against the owner verified from the session cookie and returns a no-store 401 on mismatch before reading or writing any drafts. This prevents queued work from being sent with another account’s cookies during a tab switch.
 
 ### Shared payloads
 

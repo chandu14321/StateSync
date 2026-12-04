@@ -57,6 +57,10 @@ For the server and browser contract, see [authentication and security](spec/03-a
 
 For the demo sign-in check, use a separate loopback HTTPS development server with the judging configuration and a disposable PostgreSQL database. Set the Playwright process's existing `APP_ORIGIN` to that server, `STATESYNC_DEPLOYMENT=judging`, and set its distinct `DATABASE_URL` and `TEST_DATABASE_URL` for the test database guard. The server must use the same disposable database as Playwright's `TEST_DATABASE_URL`. The test creates and removes its own synthetic credentials and performs real Auth.js sign-in and sign-out.
 
+### Offline and cross-device checks
+
+For `npm run test:e2e -- tests/e2e/sync-recovery.spec.ts`, run the app from `npm run build` and `npm run start` behind a loopback HTTPS listener using the judging test configuration above. Match `APP_ORIGIN` to that listener and keep the upstream bound to loopback. The offline suite uses production static assets so that it can reopen the neutral shell even while the development compiler and its hot-reload connection are unavailable. It uses two isolated Chromium sessions and also closes and restarts a persistent profile.
+
 ## Specification reading order
 
 - [00 StateSync overview](spec/00-overview.md)

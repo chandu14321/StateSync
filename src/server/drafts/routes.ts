@@ -1,4 +1,5 @@
 import { draftIdSchema } from "@/domain/checkpoint";
+import { expectedDraftOwnerHeader } from "@/domain/draft-owner";
 import { draftApiContracts, type DraftApiError } from "@/domain/draft-api";
 import { requireOwner, type OwnerResult } from "../auth";
 import { readBoundedBody } from "../bounded-body";
@@ -49,6 +50,10 @@ export function createDraftHandlers(deps: Dependencies) {
     try {
       const owner = await deps.requireOwner(request);
       if (!owner.ok) return owner.response;
+      const expectedOwner = request.headers.get(expectedDraftOwnerHeader);
+      if (expectedOwner !== null && expectedOwner !== owner.ownerId) {
+        return privateJson({ code: "UNAUTHENTICATED", message: "Sign in to continue." }, 401);
+      }
       const result = await work(createDraftService(deps.getDatabase(), owner.ownerId));
       return privateJson(result, status);
     } catch (error) {

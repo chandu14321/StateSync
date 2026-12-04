@@ -16,14 +16,19 @@ test("landing has a keyboard-accessible walkthrough and fits all breakpoints", a
     await expect(page.getByRole("link", { name: "Open workspace" })).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath(`landing-${width}.png`) });
   }
-  const link = page.getByRole("link", { name: "Demo walkthrough" });
+  const link = page.getByRole("link", { name: "See how it works" });
   await link.focus();
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/#walkthrough$/);
   await expect(page.getByRole("heading", { name: "Try the two-device walkthrough" })).toBeInViewport();
-  await page.getByRole("link", { name: "Open workspace" }).click();
+  await page.getByRole("link", { name: "Open workspace" }).focus();
+  await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/\/sign-in$/, { timeout: 20_000 });
+  await expect(page.getByRole("heading", { level: 1 })).toBeFocused();
   await fit(page);
+  await page.getByRole("link", { name: "Back to home" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("heading", { name: "Pick up where you left off." })).toBeFocused();
 });
 
 test("anonymous requests for the private workspace redirect to sign-in", async ({ page }) => {
@@ -82,7 +87,7 @@ test("judging mode signs in through Auth.js and provides a keyboard-accessible w
     await passcode.fill(identity.passcode);
     await page.keyboard.press("Enter");
     await expect(page).toHaveURL(/\/app$/);
-    await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Overview" })).toBeFocused();
     await expect(page.getByRole("heading", { name: "How your drafts are saved" })).toBeVisible();
     await page.getByRole("button", { name: "Got it" }).focus();
     await page.keyboard.press("Enter");
@@ -121,6 +126,6 @@ test("judging mode signs in through Auth.js and provides a keyboard-accessible w
     await page.goto("/app");
     await expect(page).toHaveURL(/\/sign-in$/, { timeout: 20_000 });
   } finally {
-    account("remove", identity.userId);
+    account("remove", identity.userId, identity.identifier);
   }
 });
